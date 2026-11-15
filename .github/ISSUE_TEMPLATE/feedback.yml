@@ -1,0 +1,43 @@
+name: 💬 Something's not right
+description: Not a bug exactly — it's annoying, confusing, or the reason you stopped using DevGotchi.
+title: "[Feedback] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking a minute. Honest, short answers are perfect — "the panel takes up too much space" is genuinely useful.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What's not working for you?
+      description: What bugged you, confused you, or made you close the panel?
+    validations:
+      required: true
+  - type: dropdown
+    id: still-using
+    attributes:
+      label: Are you still using DevGotchi?
+      options:
+        - "Yes"
+        - "Sometimes"
+        - "No, I stopped"
+        - "I uninstalled it"
+  - type: textarea
+    id: keep-open
+    attributes:
+      label: What would make you keep it open?
+  - type: input
+    id: version
+    attributes:
+      label: DevGotchi version
+  - type: input
+    id: editor
+    attributes:
+      label: Editor and version
+      placeholder: e.g. Visual Studio Code 1.95, Cursor 0.42
+  - type: input
+    id: progress
+    attributes:
+      label: Your progress
+      placeholder: e.g. Level 7, 3-day streak

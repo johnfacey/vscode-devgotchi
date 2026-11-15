@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: ⭐ Enjoying DevGotchi? Leave a rating
+    url: https://marketplace.visualstudio.com/items?itemName=johnfacey.vscode-devgotchi&ssr=false#review-details
+    about: A quick rating on the VS Code Marketplace helps other developers find it.
+  - name: ⭐ Using Cursor, VSCodium or Windsurf? Rate it on Open VSX
+    url: https://open-vsx.org/extension/johnfacey/vscode-devgotchi/reviews
+    about: Ratings there help developers using other editors find it.

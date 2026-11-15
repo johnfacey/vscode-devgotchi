@@ -91,6 +91,11 @@
         "category": "DevGotchi"
       },
       {
+        "command": "devgotchi.rate",
+        "title": "Rate DevGotchi",
+        "category": "DevGotchi"
+      },
+      {
         "command": "devgotchi.openSponsors",
         "title": "Support DevGotchi on GitHub Sponsors",
         "category": "DevGotchi"
@@ -120,7 +125,25 @@
         "title": "Choose / Respec Class",
         "category": "DevGotchi"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "devgotchi",
+          "title": "DevGotchi",
+          "icon": "media/devgotchi-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "devgotchi": [
+        {
+          "type": "webview",
+          "id": "devgotchi.sidebar",
+          "name": "Dashboard"
+        }
+      ]
+    }
   },
   "maintainers": [
     "John Facey"

@@ -5,6 +5,18 @@ All notable changes to the "DevGotchi" extension will be documented in this file
 ## [Unreleased]
 
 ### Added
+- **🥷 Sidebar dashboard** — DevGotchi now has its own Activity Bar icon. The compact sidebar view shows your scene, stats, active quest, boss and Focus Sprint without taking over an editor column, with Coffee, Break and a one-click jump to the full dashboard. Only one view plays sound effects at a time, so having both open doesn't double every chime.
+- **👍 / 👎 feedback row** — a small "Enjoying DevGotchi?" row at the bottom of the dashboard. 👍 opens the rating page; 👎 opens a short GitHub feedback form with your version, editor and level already filled in. It hides itself once used.
+- **Rate DevGotchi command** — opens the Marketplace reviews in VS Code, and the Open VSX reviews in Cursor, VSCodium and Windsurf, where Marketplace reviews aren't possible.
+- **GitHub issue forms** — bug report, idea, and a "Something's not right" form for quick feedback.
+
+### Changed
+- **Rating ask timing** — the one-time rating prompt now waits for a win (a boss defeat, level-up or finished Focus Sprint) and appears a few seconds after it, instead of popping up at a random moment while you type. It still only appears for players at Level 5+ or with 3+ achievements, and never shows in the same session as the sponsor prompt.
+- **Send Feedback** now opens the issue template chooser instead of a blank issue.
+
+## [2.11.0] - 2026-10-26
+
+### Added
 - **🐍 Stale Branch Hydra** — a fourth real-state boss. HP is the count of local branches that are already merged into HEAD or whose tip commit is 30+ days old (current branch, `main`, `master` and remotes excluded). +10 XP per pruned branch; defeat pays +30 XP / +15 ☕ through the weekly Boss Affix. Lowest priority on the boss card. DevGotchi never deletes branches itself — prune with your own git commands.
 - **👾 Boss pixel avatars** — every boss on the boss card (Burnout Boss, Bug Boss, Merge Conflict Kraken, Code Smell Boss, Stale Branch Hydra) now has an animated 16×16 pixel-art sprite in the same style as your character. Idle two-frame loop, a brighter aura at higher HP tiers, a white flash + shake when you deal damage, and a pixel burst on defeat. The Hydra grows a head per stale branch (up to 3). Animation pauses while the panel is hidden and respects reduced-motion settings.
 - **Burnout Boss reactions** — the flaming skull strikes (red flash + shake) the moment you burn out, and bursts apart when you recover. It ignores ordinary health decay, which would otherwise twitch it every 30 seconds.

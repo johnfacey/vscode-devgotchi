@@ -414,6 +414,12 @@ const ACHIEVEMENTS = [
 const FOCUS_SPRINT_XP_MULTIPLIER = 1.5;
 const FOCUS_SPRINT_BONUS_XP = 40;
 const FOCUS_SPRINT_BONUS_COFFEE = 25;
+// Delay between a win (boss defeat, level-up, finished sprint) and the rating
+// ask, so the win's own toast shows first. See askForReviewSoon.
+const REVIEW_PROMPT_DELAY_MS = 6000;
+const MARKETPLACE_REVIEW_URL = 'https://marketplace.visualstudio.com/items?itemName=johnfacey.vscode-devgotchi&ssr=false#review-details';
+const OPEN_VSX_REVIEW_URL = 'https://open-vsx.org/extension/johnfacey/vscode-devgotchi/reviews';
+const NEW_ISSUE_URL = 'https://github.com/johnfacey/vscode-devgotchi/issues/new';
 const BUG_BOSS_DEFEAT_BONUS_XP = 30;
 const BUG_BOSS_DEFEAT_BONUS_COFFEE = 15;
 const MERGE_KRAKEN_DEFEAT_BONUS_XP = 30;
@@ -570,7 +576,7 @@ function activate(context) {
             if (result.success) {
                 vscode.window.showInformationMessage(result.message);
                 updateStatusBar();
-                DeveloperPanel.currentPanel?.updateDeveloper();
+                DeveloperPanel.updateAll();
             }
         });
     }
@@ -633,10 +639,14 @@ function activate(context) {
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.openPanel', () => {
         DeveloperPanel.createOrShow(context.extensionUri, devManager, teamManager);
     }));
+    // Register the compact sidebar dashboard (activity bar → DevGotchi)
+    context.subscriptions.push(vscode.window.registerWebviewViewProvider('devgotchi.sidebar', {
+        resolveWebviewView: view => DeveloperPanel.resolveSidebar(view, devManager, teamManager)
+    }, { webviewOptions: { retainContextWhenHidden: true } }));
     // Register command to reset progress
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.resetProgress', async () => {
         await devManager.resetProgress();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Register Prestige — only does anything once the player hits the level
     // cap (devManager.prestige() itself guards that and confirms with the user).
@@ -645,7 +655,7 @@ function activate(context) {
         if (!result.success && result.message !== 'Prestige cancelled.') {
             vscode.window.showWarningMessage(result.message);
         }
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Register Focus Sprint commands (Pomodoro-style timed XP boost)
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.startFocusSprint', async () => {
@@ -657,7 +667,7 @@ function activate(context) {
                 const result = devManager.cancelFocusSprint();
                 vscode.window.showInformationMessage(result.message);
                 updateStatusBar();
-                DeveloperPanel.currentPanel?.updateDeveloper();
+                DeveloperPanel.updateAll();
             }
             return;
         }
@@ -671,13 +681,13 @@ function activate(context) {
         const result = devManager.startFocusSprint(pick.minutes);
         vscode.window.showInformationMessage(result.message);
         updateStatusBar();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.cancelFocusSprint', () => {
         const result = devManager.cancelFocusSprint();
         vscode.window.showInformationMessage(result.message);
         updateStatusBar();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Register command to export a shareable stats card
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.exportStatsCard', () => {
@@ -779,7 +789,7 @@ function activate(context) {
                 vscode.window.showErrorMessage(result.message);
             }
             updateStatusBar();
-            DeveloperPanel.currentPanel?.updateDeveloper();
+            DeveloperPanel.updateAll();
         }
         catch (err) {
             vscode.window.showErrorMessage('Failed to read that file.');
@@ -805,7 +815,7 @@ function activate(context) {
             else {
                 vscode.window.showErrorMessage(result.message);
             }
-            DeveloperPanel.currentPanel?.updateDeveloper();
+            DeveloperPanel.updateAll();
         }
         catch {
             vscode.window.showErrorMessage('Failed to read that file.');
@@ -840,7 +850,7 @@ function activate(context) {
             else {
                 vscode.window.showErrorMessage(result.message);
             }
-            DeveloperPanel.currentPanel?.updateDeveloper();
+            DeveloperPanel.updateAll();
         }
         catch {
             vscode.window.showErrorMessage('Failed to fetch or parse that URL.');
@@ -853,13 +863,33 @@ function activate(context) {
         const result = devManager.setVacationMode(!devManager.isVacationModeActive());
         vscode.window.showInformationMessage(result.message);
         updateStatusBar();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
-    // Register the feedback link: opens the GitHub issues page in the
-    // default browser. No in-editor form — keeps things simple and puts
+    // Register the feedback link: opens the GitHub issue template chooser in
+    // the default browser. No in-editor form — keeps things simple and puts
     // feedback wherever the project is already tracked.
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.sendFeedback', () => {
-        vscode.env.openExternal(vscode.Uri.parse('https://github.com/johnfacey/vscode-devgotchi/issues/new'));
+        vscode.env.openExternal(vscode.Uri.parse(`${NEW_ISSUE_URL}/choose`));
+    }));
+    // Rating link. Cursor, VSCodium and Windsurf install from Open VSX and
+    // can't review on the Microsoft Marketplace, so send them where their
+    // review actually counts.
+    context.subscriptions.push(vscode.commands.registerCommand('devgotchi.rate', () => {
+        const isMicrosoftBuild = vscode.env.uriScheme === 'vscode' || vscode.env.uriScheme === 'vscode-insiders';
+        vscode.env.openExternal(vscode.Uri.parse(isMicrosoftBuild ? MARKETPLACE_REVIEW_URL : OPEN_VSX_REVIEW_URL));
+    }));
+    // The panel's 👎: opens the "Something's not right" issue form with the
+    // version, editor and level already filled in, so the only thing left to
+    // type is the actual feedback. Field ids match .github/ISSUE_TEMPLATE/feedback.yml.
+    context.subscriptions.push(vscode.commands.registerCommand('devgotchi.sendNegativeFeedback', () => {
+        const dev = devManager.getDeveloper();
+        const params = new URLSearchParams({
+            template: 'feedback.yml',
+            version: String(context.extension.packageJSON.version),
+            editor: `${vscode.env.appName} ${vscode.version}`,
+            progress: `Level ${dev.level}, ${dev.streak || 0}-day streak`
+        });
+        vscode.env.openExternal(vscode.Uri.parse(`${NEW_ISSUE_URL}?${params.toString()}`));
     }));
     // Register the GitHub Sponsors link, same pattern as the feedback link
     // above — DevGotchi stays free forever with no accounts or IAP, so this is
@@ -876,7 +906,7 @@ function activate(context) {
                     vscode.commands.executeCommand('devgotchi.claimSponsorReward');
             });
         }
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Verified sponsor reward: opt-in GitHub sign-in through VS Code's built-in
     // auth provider, then a direct GitHub API check — no DevGotchi server, and
@@ -893,7 +923,7 @@ function activate(context) {
                     vscode.commands.executeCommand('devgotchi.openSponsors');
             });
         }
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Register Team Mode toggle. teamManager only exists once a git repo has
     // been detected (see the Git Integration block below) — if someone runs
@@ -914,7 +944,7 @@ function activate(context) {
         else {
             vscode.window.showWarningMessage(result.message);
         }
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Register command to open the class picker/respec directly from the
     // Command Palette (the Shop exposes the same action for a coffee cost
@@ -928,7 +958,7 @@ function activate(context) {
             vscode.window.showWarningMessage(result.message);
         }
         updateStatusBar();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Register command to open the Team view directly.
     context.subscriptions.push(vscode.commands.registerCommand('devgotchi.openTeamView', () => {
@@ -940,7 +970,7 @@ function activate(context) {
     const focusTickInterval = setInterval(() => {
         if (devManager.isFocusSprintActive()) {
             updateStatusBar();
-            DeveloperPanel.currentPanel?.updateDeveloper();
+            DeveloperPanel.updateAll();
         }
     }, 1000);
     context.subscriptions.push({ dispose: () => clearInterval(focusTickInterval) });
@@ -950,7 +980,7 @@ function activate(context) {
         devManager.onCodeSaved(resolveSavedLanguage(doc));
         refreshCodeSmellBoss();
         updateStatusBar();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }));
     // Idle detection input: there's no OS-level AFK API for extensions, so
     // this is a best-effort proxy for "the user is actually here" —
@@ -960,16 +990,16 @@ function activate(context) {
     // updateStats() to pause decay (and put the avatar to sleep) once nothing
     // has fired for a while — going to lunch shouldn't tank your stats.
     context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection(() => { if (devManager.recordActivity())
-        DeveloperPanel.currentPanel?.updateDeveloper(); }));
+        DeveloperPanel.updateAll(); }));
     context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(() => { if (devManager.recordActivity())
-        DeveloperPanel.currentPanel?.updateDeveloper(); }));
+        DeveloperPanel.updateAll(); }));
     context.subscriptions.push(vscode.window.onDidChangeWindowState(state => { if (state.focused && devManager.recordActivity())
-        DeveloperPanel.currentPanel?.updateDeveloper(); }));
+        DeveloperPanel.updateAll(); }));
     // The "Passive Loop": Update stats every 30 seconds
     const interval = setInterval(() => {
         devManager.updateStats();
         updateStatusBar();
-        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.updateAll();
     }, 30000);
     context.subscriptions.push({
         dispose: () => clearInterval(interval)
@@ -1005,7 +1035,7 @@ function activate(context) {
                 devManager.updateConflictCount((repo.state.mergeChanges || []).length);
                 devManager.updateStaleBranchCount(countRepoStaleBranches());
                 updateStatusBar();
-                DeveloperPanel.currentPanel?.updateDeveloper();
+                DeveloperPanel.updateAll();
                 const currentHead = repo.state.HEAD?.commit;
                 if (currentHead && currentHead !== lastHead) {
                     lastHead = currentHead;
@@ -1024,7 +1054,7 @@ function activate(context) {
                             if (commit?.message) {
                                 devManager.onPossiblePRMerge(commit.message);
                                 updateStatusBar();
-                                DeveloperPanel.currentPanel?.updateDeveloper();
+                                DeveloperPanel.updateAll();
                             }
                         }, () => { });
                     }
@@ -1067,7 +1097,7 @@ function activate(context) {
                 devManager.updateCodeSmellCounts(countOpenLongFiles(), functions);
             }
             updateStatusBar();
-            DeveloperPanel.currentPanel?.updateDeveloper();
+            DeveloperPanel.updateAll();
         }, () => { });
     }
     let codeSmellScanSeq = 0;
@@ -1679,7 +1709,7 @@ class DeveloperManager {
         this.lastStaleBranchCount = 0;
         this.lastErrorIncreaseAt = 0; // Timestamp a lint/build error last appeared — drives the secret "Quick Draw" achievement
         this.lastActivityAt = Date.now(); // Last real editor activity — drives idle detection (see recordActivity/isIdle)
-        this.promptShownThisSession = false; // Set by the sponsor ask so the review ask never stacks on top of it
+        this.promptShownThisSession = false; // Set by the sponsor and review asks so only one of them ever shows per session
         this.context = context;
         this.developer = this.loadDeveloper();
         this.settings = this.loadSettings();
@@ -1859,13 +1889,38 @@ class DeveloperManager {
             unlock('focus_sprints_10');
         if (new Date().getHours() === 3)
             unlock('night_owl'); // secret: coding between 3am-4am local time
-        this.maybeShowReviewPrompt();
+    }
+    /** Whether the panel's 👍/👎 feedback row has been used (it hides itself after). */
+    hasGivenFeedback() {
+        return this.context.globalState.get('feedbackRowDismissed', false);
+    }
+    /**
+     * Hides the feedback row for good, and retires the rating toast too —
+     * whichever thumb they picked, they've already been asked.
+     */
+    markFeedbackGiven() {
+        this.context.globalState.update('feedbackRowDismissed', true);
+        this.context.globalState.update('reviewPromptState', { dismissedForever: true });
+    }
+    /**
+     * Queues the rating ask for a few seconds after a win (boss defeat,
+     * level-up, finished Focus Sprint) — people rate when they're happy, not
+     * when a toast interrupts their typing — and lets the win's own
+     * notification land first instead of stacking two toasts at once.
+     */
+    askForReviewSoon() {
+        if (this.promptShownThisSession || this.reviewPromptTimer)
+            return;
+        this.reviewPromptTimer = setTimeout(() => {
+            this.reviewPromptTimer = undefined;
+            this.maybeShowReviewPrompt();
+        }, REVIEW_PROMPT_DELAY_MS);
     }
     /**
      * Shows a one-time (periodically-reminded) prompt asking engaged users to
-     * rate DevGotchi on the Marketplace. Only fires once the user has some real
-     * investment in the extension (3+ achievements or level 5+), and respects
-     * "Remind Me Later" / "Don't Ask Again" so it never turns into nagging.
+     * rate DevGotchi. Only fires once the user has some real investment in the
+     * extension (3+ achievements or level 5+), and respects "Remind Me Later" /
+     * "Don't Ask Again" so it never turns into nagging.
      */
     maybeShowReviewPrompt() {
         if (this.promptShownThisSession)
@@ -1878,6 +1933,7 @@ class DeveloperManager {
         const isEngaged = this.developer.achievements.length >= 3 || this.developer.level >= 5;
         if (!isEngaged)
             return;
+        this.promptShownThisSession = true;
         const RATE = '⭐ Rate DevGotchi';
         const LATER = 'Remind Me Later';
         const NEVER = "Don't Ask Again";
@@ -1885,7 +1941,7 @@ class DeveloperManager {
             .showInformationMessage(`Enjoying DevGotchi, ${this.developer.name}? A quick rating helps other devs discover it. 🙏`, RATE, LATER, NEVER)
             .then((choice) => {
             if (choice === RATE) {
-                vscode.env.openExternal(vscode.Uri.parse('https://marketplace.visualstudio.com/items?itemName=johnfacey.vscode-devgotchi&ssr=false#review-details'));
+                vscode.commands.executeCommand('devgotchi.rate');
                 this.context.globalState.update('reviewPromptState', { dismissedForever: true });
             }
             else if (choice === NEVER) {
@@ -2279,6 +2335,7 @@ class DeveloperManager {
         this.developer.coffee += TEAM_RAID_BOSS_DEFEAT_BONUS_COFFEE;
         this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + TEAM_RAID_BOSS_DEFEAT_BONUS_COFFEE;
         this.addLog(`🐉 Team Raid Boss defeated! +${TEAM_RAID_BOSS_DEFEAT_BONUS_XP} XP, +${TEAM_RAID_BOSS_DEFEAT_BONUS_COFFEE} ☕${mvpNote}`, 'achievement');
+        this.askForReviewSoon();
         this.saveDeveloper();
         return {
             success: true,
@@ -2328,6 +2385,7 @@ class DeveloperManager {
             this.addLog(`🎯 Focus Sprint complete! +${FOCUS_SPRINT_BONUS_XP} XP, +${coffeeBonus} ☕`, 'achievement');
             this.progressSeasonalEvent('focus_sprints', 1);
             vscode.window.showInformationMessage(`🎯 Focus Sprint complete! +${FOCUS_SPRINT_BONUS_XP} XP, +${coffeeBonus} ☕ — nice focus.`);
+            this.askForReviewSoon();
         }
     }
     /**
@@ -2718,6 +2776,7 @@ class DeveloperManager {
                 this.developer.coffee += coffeeBonus;
                 this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
                 this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
+                this.askForReviewSoon();
                 this.addLog(`👾 Bug Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
                 vscode.window.showInformationMessage(`👾 Bug Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — your code is clean.`);
             }
@@ -2757,6 +2816,7 @@ class DeveloperManager {
                 this.developer.coffee += coffeeBonus;
                 this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
                 this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
+                this.askForReviewSoon();
                 this.addLog(`🐙 Merge Conflict Kraken defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
                 vscode.window.showInformationMessage(`🐙 Merge Conflict Kraken defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — the merge is clean.`);
             }
@@ -2814,6 +2874,7 @@ class DeveloperManager {
             this.developer.coffee += coffeeBonus;
             this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
             this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
+            this.askForReviewSoon();
             this.addLog(`🧟 Code Smell Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
             vscode.window.showInformationMessage(`🧟 Code Smell Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — nothing bloated left open.`);
         }
@@ -2857,6 +2918,7 @@ class DeveloperManager {
                 this.developer.coffee += coffeeBonus;
                 this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
                 this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
+                this.askForReviewSoon();
                 this.addLog(`🐍 Stale Branch Hydra defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
                 vscode.window.showInformationMessage(`🐍 Stale Branch Hydra defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — your branch list is clean.`);
             }
@@ -3289,6 +3351,7 @@ class DeveloperManager {
         }
         if (leveledUp) {
             this.addLog(`🎉 LEVEL UP → Level ${this.developer.level}!`, 'achievement');
+            this.askForReviewSoon();
             vscode.window.showInformationMessage(`${this.classTag()}🎉 ${this.developer.name} leveled up to Level ${this.developer.level}!`);
             // Prestiged players already have every room, so only first-time
             // threshold crossings count as a new unlock.
@@ -3340,23 +3403,49 @@ class DeveloperPanel {
      */
     static createOrShow(extensionUri, devManager, teamManager) {
         if (DeveloperPanel.currentPanel) {
-            DeveloperPanel.currentPanel.panel.reveal();
+            DeveloperPanel.currentPanel.panel?.reveal();
             return;
         }
         const panel = vscode.window.createWebviewPanel('devGotchi', '👨‍💻 DevGotchi', vscode.ViewColumn.Two, { enableScripts: true, retainContextWhenHidden: true });
-        DeveloperPanel.currentPanel = new DeveloperPanel(panel, devManager, teamManager);
+        DeveloperPanel.currentPanel = new DeveloperPanel(panel.webview, devManager, teamManager, panel);
+        // The sidebar goes quiet while the full panel is open (see updateDeveloper's sfx flag)
+        DeveloperPanel.sidebar?.updateDeveloper();
+    }
+    /**
+     * Hosts the compact dashboard in the activity bar sidebar, so DevGotchi can
+     * stay visible without taking over an editor column.
+     */
+    static resolveSidebar(view, devManager, teamManager) {
+        view.webview.options = { enableScripts: true };
+        const sidebar = new DeveloperPanel(view.webview, devManager, teamManager);
+        DeveloperPanel.sidebar = sidebar;
+        view.onDidDispose(() => sidebar.dispose(), null, sidebar.disposables);
+        // retainContextWhenHidden keeps the webview alive while collapsed, but its
+        // timers are throttled, so catch it up as soon as it's visible again.
+        view.onDidChangeVisibility(() => { if (view.visible)
+            sidebar.updateDeveloper(); }, null, sidebar.disposables);
+    }
+    /**
+     * Pushes fresh stats to every open DevGotchi view (panel and sidebar).
+     */
+    static updateAll() {
+        DeveloperPanel.currentPanel?.updateDeveloper();
+        DeveloperPanel.sidebar?.updateDeveloper();
     }
     /**
      * Private constructor. Sets up the webview HTML and message listeners.
+     * Without a panel, this is the compact sidebar view.
      */
-    constructor(panel, devManager, teamManager) {
+    constructor(webview, devManager, teamManager, panel) {
         this.devManager = devManager;
         this.teamManager = teamManager;
         this.disposables = [];
+        this.webview = webview;
         this.panel = panel;
-        this.panel.webview.html = this.getHtmlContent();
-        this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
-        this.panel.webview.onDidReceiveMessage((message) => {
+        this.compact = !panel;
+        this.webview.html = this.getHtmlContent();
+        this.panel?.onDidDispose(() => this.dispose(), null, this.disposables);
+        this.webview.onDidReceiveMessage((message) => {
             switch (message.command) {
                 case 'coffee':
                     this.updatePanel(this.devManager.giveCoffee());
@@ -3384,7 +3473,7 @@ class DeveloperPanel {
                     break;
                 case 'challenge-completed': {
                     const coffee = this.devManager.challengeCompleted(message.score);
-                    this.panel.webview.postMessage({ command: 'challenge-result', result: { message: `Earned ${coffee} coffee beans!` } });
+                    this.webview.postMessage({ command: 'challenge-result', result: { message: `Earned ${coffee} coffee beans!` } });
                     this.updateDeveloper();
                     break;
                 }
@@ -3399,7 +3488,7 @@ class DeveloperPanel {
                     break;
                 case 'copy-text':
                     vscode.env.clipboard.writeText(message.text);
-                    this.panel.webview.postMessage({ command: 'action-result', result: { message: message.confirmMessage || '📋 Copied! Paste it into your README or a post.' } });
+                    this.webview.postMessage({ command: 'action-result', result: { message: message.confirmMessage || '📋 Copied! Paste it into your README or a post.' } });
                     break;
                 case 'save-stats-image':
                     this.saveStatsImage(message.dataUrl, message.suggestedName);
@@ -3439,6 +3528,19 @@ class DeveloperPanel {
                     break;
                 case 'open-feedback':
                     vscode.commands.executeCommand('devgotchi.sendFeedback');
+                    break;
+                case 'feedback-up':
+                    this.devManager.markFeedbackGiven();
+                    vscode.commands.executeCommand('devgotchi.rate');
+                    DeveloperPanel.updateAll();
+                    break;
+                case 'feedback-down':
+                    this.devManager.markFeedbackGiven();
+                    vscode.commands.executeCommand('devgotchi.sendNegativeFeedback');
+                    DeveloperPanel.updateAll();
+                    break;
+                case 'open-panel':
+                    vscode.commands.executeCommand('devgotchi.openPanel');
                     break;
                 case 'open-sponsors':
                     vscode.commands.executeCommand('devgotchi.openSponsors');
@@ -3502,14 +3604,14 @@ class DeveloperPanel {
      * Sends an action result (success/failure message) back to the webview.
      */
     updatePanel(result) {
-        this.panel.webview.postMessage({ command: 'action-result', result });
+        this.webview.postMessage({ command: 'action-result', result });
         this.updateDeveloper();
     }
     /**
      * Sends the latest developer stats to the webview to update the UI.
      */
     updateDeveloper() {
-        this.panel.webview.postMessage({
+        this.webview.postMessage({
             command: 'update',
             developer: this.devManager.getDeveloper(),
             settings: this.devManager.getSettings(),
@@ -3517,6 +3619,9 @@ class DeveloperPanel {
             // calling it on every 30s tick is cheap.
             teamAvailable: this.teamManager?.isAvailable() ?? false,
             teamEnabled: this.teamManager?.isEnabled() ?? false,
+            // Only one view plays sound effects, so having both open doesn't double every chime
+            sfx: !this.compact || !DeveloperPanel.currentPanel,
+            feedbackGiven: this.devManager.hasGivenFeedback(),
             seasonalStatus: this.devManager.getSeasonalStatus(),
             bossAffix: this.devManager.getBossAffixStatus(),
             legacyDungeon: this.devManager.getLegacyDungeonStatus(),
@@ -3528,28 +3633,28 @@ class DeveloperPanel {
      * "Export Stats Card" command palette entry).
      */
     openShareCard() {
-        this.panel.webview.postMessage({ command: 'open-share-modal' });
+        this.webview.postMessage({ command: 'open-share-modal' });
     }
     /**
      * Tells the webview to open the Share modal on the Weekly Recap tab (used
      * by the "Share Recap" action on the weekly recap notification).
      */
     openWeeklyRecapShare() {
-        this.panel.webview.postMessage({ command: 'open-weekly-recap-modal' });
+        this.webview.postMessage({ command: 'open-weekly-recap-modal' });
     }
     /**
      * Tells the webview to open the Share modal on the Year in Code Wrapped
      * tab (used by the "View Wrapped" action on the yearly recap notification).
      */
     openYearlyRecapShare() {
-        this.panel.webview.postMessage({ command: 'open-yearly-recap-modal' });
+        this.webview.postMessage({ command: 'open-yearly-recap-modal' });
     }
     /**
      * Tells the webview to open the Settings modal (used by the
      * "Open Settings" command palette entry).
      */
     openSettings() {
-        this.panel.webview.postMessage({ command: 'open-settings-modal', settings: this.devManager.getSettings() });
+        this.webview.postMessage({ command: 'open-settings-modal', settings: this.devManager.getSettings() });
     }
     /**
      * Tells the webview to open the Team modal and kicks off an async read of
@@ -3557,7 +3662,7 @@ class DeveloperPanel {
      * palette entry and the panel's Team button).
      */
     async openTeamView() {
-        this.panel.webview.postMessage({ command: 'open-team-modal' });
+        this.webview.postMessage({ command: 'open-team-modal' });
         await this.sendTeamData();
     }
     /**
@@ -3566,7 +3671,7 @@ class DeveloperPanel {
      */
     async sendTeamData() {
         if (!this.teamManager) {
-            this.panel.webview.postMessage({ command: 'team-data', snapshots: [], enabled: false, available: false });
+            this.webview.postMessage({ command: 'team-data', snapshots: [], enabled: false, available: false });
             return;
         }
         const snapshots = await this.teamManager.readTeamSnapshots();
@@ -3576,7 +3681,7 @@ class DeveloperPanel {
             vscode.window.showInformationMessage(result.message);
             this.updateDeveloper();
         }
-        this.panel.webview.postMessage({
+        this.webview.postMessage({
             command: 'team-data',
             snapshots,
             enabled: this.teamManager.isEnabled(),
@@ -3594,8 +3699,14 @@ class DeveloperPanel {
      * Cleans up resources when the panel is closed.
      */
     dispose() {
-        DeveloperPanel.currentPanel = undefined;
-        this.panel.dispose();
+        if (this.panel) {
+            DeveloperPanel.currentPanel = undefined;
+            this.panel.dispose();
+            DeveloperPanel.sidebar?.updateDeveloper(); // the sidebar takes over sound effects again
+        }
+        else if (DeveloperPanel.sidebar === this) {
+            DeveloperPanel.sidebar = undefined;
+        }
         while (this.disposables.length) {
             const x = this.disposables.pop();
             if (x)
@@ -4521,8 +4632,33 @@ class DeveloperPanel {
       color: var(--neon-blue);
       letter-spacing: 0.5px;
     }
+    /* ── Feedback row (hides itself once used) ── */
+    .feedback-row {
+      display: none; align-items: center; justify-content: center; gap: 8px;
+      margin: 4px 0 12px; font-size: 11px; letter-spacing: 1px; color: var(--text-dim);
+    }
+    .feedback-row.visible { display: flex; }
+    .feedback-btn {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 3px;
+      padding: 3px 8px; font-size: 13px; cursor: pointer;
+    }
+    .feedback-btn:hover { border-color: var(--neon-purple); }
+
+    /* ── Compact sidebar view: the scene, stats, quest/boss and sprint,
+       with the full dashboard one click away ── */
+    .compact-actions { display: none; }
+    body.compact { padding: 8px; }
+    body.compact .actions,
+    body.compact #calendarCard,
+    body.compact #affixBanner,
+    body.compact #challengeContainer,
+    body.compact #prestigeBtn { display: none !important; }
+    body.compact .compact-actions {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px;
+    }
+    body.compact .focus-btn-row { flex-wrap: wrap; }
     </style></head>
-    <body>
+    <body${this.compact ? ' class="compact"' : ''}>
       <div class="container">
 
         <!-- ── HEADER: avatar + name + level + XP ── -->
@@ -4690,6 +4826,19 @@ class DeveloperPanel {
           </button>
         </div>
 
+        <!-- ── COMPACT ACTIONS (sidebar only) ── -->
+        <div class="compact-actions">
+          <button class="action-btn" onclick="giveCoffee()" title="Give coffee (10 beans)">
+            <div class="action-icon">☕</div><div class="action-label">Coffee</div>
+          </button>
+          <button class="action-btn" onclick="takeBreak()" title="Take a break">
+            <div class="action-icon">🌴</div><div class="action-label">Break</div>
+          </button>
+          <button class="action-btn" onclick="openFullPanel()" title="Open the full dashboard: shop, quests, games, awards and more">
+            <div class="action-icon">⤢</div><div class="action-label">Dashboard</div>
+          </button>
+        </div>
+
         <!-- ── CHALLENGE PANEL ── -->
         <div id="challengeContainer" class="challenge-container">
           <div class="section-title" style="margin-bottom:12px;">◈ Coding Challenges</div>
@@ -4765,6 +4914,13 @@ class DeveloperPanel {
       </div>
       <div id="affixBanner" title="This week's Boss Affix — a mutator that rotates automatically every Monday" style="display:none; background: linear-gradient(90deg, #3a0a4a, #7a1fae); padding: 10px 16px; margin-bottom: 10px; border-radius: 3px; font-size: 12px; letter-spacing: 1px; text-align:center; font-weight:bold; color:#f0e0ff;">
         <span id="affixBannerText"></span>
+      </div>
+
+      <!-- ── FEEDBACK ── -->
+      <div class="feedback-row" id="feedbackRow">
+        <span>Enjoying DevGotchi?</span>
+        <button class="feedback-btn" onclick="sendFeedbackThumb('up')" title="Yes! Leave a quick rating">👍</button>
+        <button class="feedback-btn" onclick="sendFeedbackThumb('down')" title="Not quite. Tell the developer what to fix">👎</button>
       </div>
 
       <!-- ── ACTIVITY LOG ── -->
@@ -4937,6 +5093,8 @@ class DeveloperPanel {
       
       <script>
         const vscode = acquireVsCodeApi();
+        // Sidebar view: compact layout, no tutorial (the full panel handles onboarding)
+        const IS_COMPACT = document.body.classList.contains('compact');
         let currentChallenge = null;
         let currentDev = null;
         let currentSettings = null;
@@ -5059,6 +5217,8 @@ class DeveloperPanel {
         }
 
         function sendFeedback() { vscode.postMessage({ command: 'open-feedback' }); }
+        function sendFeedbackThumb(direction) { vscode.postMessage({ command: direction === 'up' ? 'feedback-up' : 'feedback-down' }); }
+        function openFullPanel() { vscode.postMessage({ command: 'open-panel' }); }
         function openSponsors() { vscode.postMessage({ command: 'open-sponsors' }); }
         function claimSponsorReward() { vscode.postMessage({ command: 'claim-sponsor-reward' }); }
 
@@ -5430,7 +5590,8 @@ class DeveloperPanel {
             const prevDev = currentDev;
             currentDev = dev;
             if (m.settings) currentSettings = m.settings;
-            playSfxForUpdate(prevDev, dev);
+            if (m.sfx !== false) playSfxForUpdate(prevDev, dev);
+            document.getElementById('feedbackRow').classList.toggle('visible', !m.feedbackGiven);
             teamAvailable = !!m.teamAvailable;
             teamEnabled = !!m.teamEnabled;
             document.getElementById('btn-team').style.display = (teamAvailable || teamEnabled) ? 'flex' : 'none';
@@ -5612,7 +5773,7 @@ class DeveloperPanel {
 
             document.getElementById('vacationBanner').style.display = dev.vacationMode ? 'block' : 'none';
 
-            if (!dev.tutorialCompleted && !isTutorialActive) {
+            if (!dev.tutorialCompleted && !isTutorialActive && !IS_COMPACT) {
               startTutorial();
             }
           }

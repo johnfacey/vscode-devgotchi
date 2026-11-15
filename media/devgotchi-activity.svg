@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+  <!-- Ninja head: hood, mask slit and headband tails -->
+  <path d="M5 11a7 7 0 0 1 14 0v4a7 7 0 0 1-14 0z"/>
+  <path d="M5 11h14v3.5H5z" fill="currentColor" stroke="none" opacity=".25"/>
+  <path d="M5 11h14v3.5H5z"/>
+  <rect x="8" y="12" width="2" height="1.5" fill="currentColor" stroke="none"/>
+  <rect x="14" y="12" width="2" height="1.5" fill="currentColor" stroke="none"/>
+  <path d="M19 8.5l3-1.5M19 9.5l3 .5"/>
+</svg>

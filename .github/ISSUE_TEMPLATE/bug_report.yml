@@ -1,0 +1,38 @@
+name: 🐛 Bug report
+description: Something is broken or behaving wrong.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the DevGotchi panel
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: DevGotchi version
+      description: Shown in the Extensions view.
+    validations:
+      required: true
+  - type: input
+    id: editor
+    attributes:
+      label: Editor, version and OS
+      placeholder: e.g. Visual Studio Code 1.95 on macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors or screenshots
+      description: Anything from Help → Toggle Developer Tools → Console, or a screenshot of the panel.
