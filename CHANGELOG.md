@@ -2,20 +2,27 @@
 
 All notable changes to the "DevGotchi" extension will be documented in this file.
 
-## [Unreleased]
+## [2.13.0] - 2026-12-19
 
 ### Added
-- **🥷 Sidebar dashboard** — DevGotchi now has its own Activity Bar icon. The compact sidebar view shows your scene, stats, active quest, boss and Focus Sprint without taking over an editor column, with Coffee, Break and a one-click jump to the full dashboard. Only one view plays sound effects at a time, so having both open doesn't double every chime.
-- **👍 / 👎 feedback row** — a small "Enjoying DevGotchi?" row at the bottom of the dashboard. 👍 opens the rating page; 👎 opens a short GitHub feedback form with your version, editor and level already filled in. It hides itself once used.
-- **Rate DevGotchi command** — opens the Marketplace reviews in VS Code, and the Open VSX reviews in Cursor, VSCodium and Windsurf, where Marketplace reviews aren't possible.
-- **GitHub issue forms** — bug report, idea, and a "Something's not right" form for quick feedback.
 - **💡 Suggest a feature** — new `DevGotchi: Suggest a Feature` command and a "💡 Suggest a feature" link under the dashboard. It opens a two-question GitHub idea form (*What should your DevGotchi do? / When would it trigger?*) in your browser. Nothing is sent until you submit it there.
 - **📋 Copy Diagnostics** — `DevGotchi: Copy Diagnostics (for bug reports)` copies your DevGotchi version, editor, OS, pet age, level and class to the clipboard. No name, file paths or repo info.
 - **GitHub Discussions** — Ideas, Show your DevGotchi (post your evolved pet!) and Q&A, linked from the README and the issue chooser.
 - **`devgotchi.neverAskRating` setting** — turns off the rating prompt for good.
 
 ### Changed
-- **Rating ask timing** — the rating prompt now appears only once your DevGotchi is 30 days old 🎂, shortly after VS Code starts and never while you're typing. **Later** snoozes it 30 days (twice at most), **Never** means never, and it never shows in the same session as the sponsor prompt.
+- **Rating ask timing** — instead of waiting for a win, the rating prompt now appears only once your DevGotchi is 30 days old 🎂, shortly after VS Code starts and never while you're typing. **Later** snoozes it 30 days (twice at most), **Never** means never, and it never shows in the same session as the sponsor prompt.
+
+## [2.12.0] - 2026-11-14
+
+### Added
+- **🥷 Sidebar dashboard** — DevGotchi now has its own Activity Bar icon. The compact sidebar view shows your scene, stats, active quest, boss and Focus Sprint without taking over an editor column, with Coffee, Break and a one-click jump to the full dashboard. Only one view plays sound effects at a time, so having both open doesn't double every chime.
+- **👍 / 👎 feedback row** — a small "Enjoying DevGotchi?" row at the bottom of the dashboard. 👍 opens the rating page; 👎 opens a short GitHub feedback form with your version, editor and level already filled in. It hides itself once used.
+- **Rate DevGotchi command** — opens the Marketplace reviews in VS Code, and the Open VSX reviews in Cursor, VSCodium and Windsurf, where Marketplace reviews aren't possible.
+- **GitHub issue forms** — bug report, idea, and a "Something's not right" form for quick feedback.
+
+### Changed
+- **Rating ask timing** — the one-time rating prompt now waits for a win (a boss defeat, level-up or finished Focus Sprint) and appears a few seconds after it, instead of popping up at a random moment while you type.
 - **Send Feedback** now opens the issue template chooser instead of a blank issue.
 
 ## [2.11.0] - 2026-10-26
