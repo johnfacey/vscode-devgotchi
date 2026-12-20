@@ -91,6 +91,16 @@
         "category": "DevGotchi"
       },
       {
+        "command": "devgotchi.suggestFeature",
+        "title": "Suggest a Feature",
+        "category": "DevGotchi"
+      },
+      {
+        "command": "devgotchi.copyDiagnostics",
+        "title": "Copy Diagnostics (for bug reports)",
+        "category": "DevGotchi"
+      },
+      {
         "command": "devgotchi.rate",
         "title": "Rate DevGotchi",
         "category": "DevGotchi"
@@ -126,6 +136,16 @@
         "category": "DevGotchi"
       }
     ],
+    "configuration": {
+      "title": "DevGotchi",
+      "properties": {
+        "devgotchi.neverAskRating": {
+          "type": "boolean",
+          "default": false,
+          "description": "Never show the one-time \"Enjoying DevGotchi?\" rating prompt."
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {

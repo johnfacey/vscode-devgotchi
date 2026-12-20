@@ -3,13 +3,23 @@ description: A new boss, quest, room, skin, mechanic — or anything that would 
 title: "[Idea] "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        One sentence is plenty. Every idea gets a reply.
   - type: textarea
     id: idea
     attributes:
-      label: What's your idea?
+      label: What should your DevGotchi do?
+      placeholder: e.g. Get a sleepy animation when I've been coding past midnight
     validations:
       required: true
   - type: textarea
-    id: why
+    id: trigger
     attributes:
-      label: Why would it make DevGotchi better for you?
+      label: When would it trigger?
+      placeholder: e.g. After 30 minutes of coding between midnight and 5am
+  - type: input
+    id: version
+    attributes:
+      label: DevGotchi version

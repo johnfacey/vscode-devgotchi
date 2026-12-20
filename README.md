@@ -9,6 +9,10 @@ Every file you save, commit you make, and bug you fix contributes to your progre
 
 Your developer is counting on you. ☕
 
+[![Installs](https://img.shields.io/visual-studio-marketplace/i/johnfacey.vscode-devgotchi?label=installs)](https://marketplace.visualstudio.com/items?itemName=johnfacey.vscode-devgotchi) [![Open VSX downloads](https://img.shields.io/open-vsx/dt/johnfacey/vscode-devgotchi?label=open%20vsx)](https://open-vsx.org/extension/johnfacey/vscode-devgotchi)
+
+> **Installed DevGotchi?** ⭐ ratings and 💡 ideas genuinely help: [rate it](https://marketplace.visualstudio.com/items?itemName=johnfacey.vscode-devgotchi&ssr=false#review-details) · [suggest a feature](https://github.com/johnfacey/vscode-devgotchi/issues/new?template=feature_request.yml) · [show off your DevGotchi](https://github.com/johnfacey/vscode-devgotchi/discussions/categories/show-your-devgotchi)
+
 [**Install DevGotchi**](https://marketplace.visualstudio.com/items?itemName=JohnFacey.vscode-devgotchi) · [Open VSX (Cursor, VSCodium, Windsurf)](https://open-vsx.org/extension/johnfacey/vscode-devgotchi) · [GitHub Repository](https://github.com/johnfacey/vscode-devgotchi) · [Report a Bug](https://github.com/johnfacey/vscode-devgotchi/issues)
 
 ![The DevGotchi ninja mascot standing in a neon-lit dojo](screenshots/ninja_banner.png)
@@ -364,6 +368,8 @@ Happy coding!
 | `DevGotchi: Open Team View` | View team progress |
 | `DevGotchi: Choose / Respec Class` | Pick or change your character class |
 | `DevGotchi: Send Feedback / Report a Bug` | Report an issue or suggest a feature |
+| `DevGotchi: Suggest a Feature` | Open a short GitHub idea form |
+| `DevGotchi: Copy Diagnostics (for bug reports)` | Copy version, editor and pet info (no personal data) to paste into a bug report |
 | `DevGotchi: Rate DevGotchi` | Leave a rating on the Marketplace or Open VSX |
 
 Additional commands are available for sharing, Prestige, quest packs, and sponsorship.
@@ -376,7 +382,9 @@ DevGotchi is actively evolving.
 
 Have an idea for a new feature, quest, character, or game mechanic?
 
-[Open a GitHub issue](https://github.com/johnfacey/vscode-devgotchi/issues).
+- 💡 [Suggest a feature](https://github.com/johnfacey/vscode-devgotchi/issues/new?template=feature_request.yml), or run `DevGotchi: Suggest a Feature`. Every idea gets a reply.
+- 🥷 [Show your DevGotchi](https://github.com/johnfacey/vscode-devgotchi/discussions/categories/show-your-devgotchi): post a screenshot of your evolved pet.
+- ❓ [Ask a question](https://github.com/johnfacey/vscode-devgotchi/discussions/categories/q-a) or [share a rougher idea](https://github.com/johnfacey/vscode-devgotchi/discussions/categories/ideas) in Discussions.
 
 Community feedback helps shape the future of the project.
 

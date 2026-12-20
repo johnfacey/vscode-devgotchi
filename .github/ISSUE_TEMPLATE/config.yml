@@ -6,3 +6,9 @@ contact_links:
   - name: ⭐ Using Cursor, VSCodium or Windsurf? Rate it on Open VSX
     url: https://open-vsx.org/extension/johnfacey/vscode-devgotchi/reviews
     about: Ratings there help developers using other editors find it.
+  - name: 🥷 Show your DevGotchi
+    url: https://github.com/johnfacey/vscode-devgotchi/discussions/categories/show-your-devgotchi
+    about: Post a screenshot of your evolved DevGotchi.
+  - name: ❓ Questions
+    url: https://github.com/johnfacey/vscode-devgotchi/discussions/categories/q-a
+    about: Ask how something works.

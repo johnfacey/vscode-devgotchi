@@ -744,9 +744,15 @@ interface YearlyRecapResult {
 const FOCUS_SPRINT_XP_MULTIPLIER = 1.5;
 const FOCUS_SPRINT_BONUS_XP = 40;
 const FOCUS_SPRINT_BONUS_COFFEE = 25;
-// Delay between a win (boss defeat, level-up, finished sprint) and the rating
-// ask, so the win's own toast shows first. See askForReviewSoon.
-const REVIEW_PROMPT_DELAY_MS = 6000;
+// The rating ask (see maybeShowReviewPrompt): only for DevGotchis 30+ days
+// old, shown after startup settles and never while the user is typing.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RATING_PROMPT_MIN_AGE_DAYS = 30;
+const RATING_PROMPT_SNOOZE_DAYS = 30;
+const RATING_PROMPT_MAX_SNOOZES = 2;
+const RATING_PROMPT_STARTUP_DELAY_MS = 20 * 1000;
+const RATING_PROMPT_TYPING_GUARD_MS = 5 * 1000;
+const RATING_PROMPT_RETRY_MS = 30 * 1000;
 const MARKETPLACE_REVIEW_URL = 'https://marketplace.visualstudio.com/items?itemName=johnfacey.vscode-devgotchi&ssr=false#review-details';
 const OPEN_VSX_REVIEW_URL = 'https://open-vsx.org/extension/johnfacey/vscode-devgotchi/reviews';
 const NEW_ISSUE_URL = 'https://github.com/johnfacey/vscode-devgotchi/issues/new';
@@ -920,6 +926,9 @@ export function activate(context: vscode.ExtensionContext) {
   let teamManager: TeamManager | undefined;
 
   checkAndShowWhatsNew(context, hadExistingSave);
+
+  // The 30-day rating ask, once startup settles (see maybeShowReviewPrompt).
+  devManager.scheduleRatingPromptOnActivation();
 
   // Prompt for a class the first time (free) — including for existing saves
   // that predate this feature, since they never got to pick one either. Runs
@@ -1310,6 +1319,39 @@ export function activate(context: vscode.ExtensionContext) {
         progress: `Level ${dev.level}, ${dev.streak || 0}-day streak`
       });
       vscode.env.openExternal(vscode.Uri.parse(`${NEW_ISSUE_URL}?${params.toString()}`));
+    })
+  );
+
+  // One-click idea box: opens the "Idea" issue form with the version filled
+  // in. Nothing leaves the machine until the user submits it on GitHub.
+  // Field ids match .github/ISSUE_TEMPLATE/feature_request.yml.
+  context.subscriptions.push(
+    vscode.commands.registerCommand('devgotchi.suggestFeature', () => {
+      const params = new URLSearchParams({
+        template: 'feature_request.yml',
+        title: '[Idea] ',
+        version: String(context.extension.packageJSON.version)
+      });
+      vscode.env.openExternal(vscode.Uri.parse(`${NEW_ISSUE_URL}?${params.toString()}`));
+    })
+  );
+
+  // Copies a short, PII-free block to paste into a bug report: versions,
+  // platform and pet progress. No name, paths, repo or workspace info.
+  context.subscriptions.push(
+    vscode.commands.registerCommand('devgotchi.copyDiagnostics', async () => {
+      const dev = devManager.getDeveloper();
+      const lines = [
+        `DevGotchi ${context.extension.packageJSON.version}`,
+        `Editor: ${vscode.env.appName} ${vscode.version} (${vscode.env.uriScheme})`,
+        `Platform: ${process.platform} ${process.arch}`,
+        `Pet age: ${devManager.getPetAgeDays()} days`,
+        `Level ${dev.level}${dev.prestigeCount ? `, prestige ${dev.prestigeCount}` : ''}, class: ${dev.characterClass || 'none'}`,
+        `Streak: ${dev.streak || 0} days, achievements: ${dev.achievements.length}`,
+        `Vacation mode: ${dev.vacationMode ? 'on' : 'off'}, team mode: ${teamManager?.isEnabled() ? 'on' : 'off'}`
+      ];
+      await vscode.env.clipboard.writeText(lines.join('\n'));
+      vscode.window.showInformationMessage('📋 DevGotchi diagnostics copied. Paste them into your bug report.');
     })
   );
 
@@ -2239,7 +2281,7 @@ class DeveloperManager {
   private lastErrorIncreaseAt: number = 0; // Timestamp a lint/build error last appeared — drives the secret "Quick Draw" achievement
   private lastActivityAt: number = Date.now(); // Last real editor activity — drives idle detection (see recordActivity/isIdle)
   private promptShownThisSession = false; // Set by the sponsor and review asks so only one of them ever shows per session
-  private reviewPromptTimer: ReturnType<typeof setTimeout> | undefined; // Pending askForReviewSoon() — one queued ask at a time
+  private reviewPromptTimer: ReturnType<typeof setTimeout> | undefined; // Pending rating ask from scheduleRatingPromptOnActivation()
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
@@ -2439,56 +2481,82 @@ class DeveloperManager {
   }
 
   /**
-   * Queues the rating ask for a few seconds after a win (boss defeat,
-   * level-up, finished Focus Sprint) — people rate when they're happy, not
-   * when a toast interrupts their typing — and lets the win's own
-   * notification land first instead of stacking two toasts at once.
+   * When this DevGotchi was born. Stored outside the save so it survives
+   * resets/imports. Saves that predate it get their earliest Activity
+   * calendar day, so long-time players aren't treated as newborns.
    */
-  private askForReviewSoon() {
-    if (this.promptShownThisSession || this.reviewPromptTimer) return;
-    this.reviewPromptTimer = setTimeout(() => {
-      this.reviewPromptTimer = undefined;
-      this.maybeShowReviewPrompt();
-    }, REVIEW_PROMPT_DELAY_MS);
+  getBornAt(): number {
+    let bornAt = this.context.globalState.get<number>('bornAt');
+    if (!bornAt) {
+      const days = Object.keys(this.developer.activityDates || {}).sort();
+      const earliest = days.length ? new Date(`${days[0]}T00:00:00`).getTime() : NaN;
+      bornAt = Number.isFinite(earliest) ? Math.min(earliest, Date.now()) : Date.now();
+      this.context.globalState.update('bornAt', bornAt);
+    }
+    return bornAt;
+  }
+
+  getPetAgeDays(): number {
+    return Math.floor((Date.now() - this.getBornAt()) / DAY_MS);
   }
 
   /**
-   * Shows a one-time (periodically-reminded) prompt asking engaged users to
-   * rate DevGotchi. Only fires once the user has some real investment in the
-   * extension (3+ achievements or level 5+), and respects "Remind Me Later" /
-   * "Don't Ask Again" so it never turns into nagging.
+   * Called once on activation. Waits until startup is over and the user
+   * isn't mid-typing, then shows the rating ask if it's due. Only players
+   * whose DevGotchi is 30+ days old are ever asked.
+   */
+  scheduleRatingPromptOnActivation() {
+    this.getBornAt(); // stamp the birth date on first run
+    let attempts = 0;
+    const tryShow = () => {
+      this.reviewPromptTimer = undefined;
+      // Typed in the last few seconds? Check back shortly, a few times at most.
+      if (Date.now() - this.lastActivityAt < RATING_PROMPT_TYPING_GUARD_MS) {
+        if (++attempts < 10) this.reviewPromptTimer = setTimeout(tryShow, RATING_PROMPT_RETRY_MS);
+        return;
+      }
+      this.maybeShowReviewPrompt();
+    };
+    this.reviewPromptTimer = setTimeout(tryShow, RATING_PROMPT_STARTUP_DELAY_MS);
+  }
+
+  /**
+   * The 30-day rating ask. [Later] snoozes 30 days, at most twice (closing
+   * the toast counts as Later); [Never], a rating, the panel's 👍/👎 or the
+   * devgotchi.neverAskRating setting stops it for good.
    */
   private maybeShowReviewPrompt() {
     if (this.promptShownThisSession) return;
-    const state = this.context.globalState.get<{ dismissedForever?: boolean; remindAfter?: number }>('reviewPromptState', {});
+    if (vscode.workspace.getConfiguration('devgotchi').get<boolean>('neverAskRating', false)) return;
+    const state = this.context.globalState.get<{ dismissedForever?: boolean; remindAfter?: number; snoozes?: number }>('reviewPromptState', {});
     if (state.dismissedForever) return;
     if (state.remindAfter && Date.now() < state.remindAfter) return;
-
-    const isEngaged = this.developer.achievements.length >= 3 || this.developer.level >= 5;
-    if (!isEngaged) return;
+    const ageDays = this.getPetAgeDays();
+    if (ageDays < RATING_PROMPT_MIN_AGE_DAYS) return;
     this.promptShownThisSession = true;
 
-    const RATE = '⭐ Rate DevGotchi';
-    const LATER = 'Remind Me Later';
-    const NEVER = "Don't Ask Again";
+    const snoozes = state.snoozes || 0;
+    const RATE = 'Rate DevGotchi';
+    const LATER = 'Later';
+    const NEVER = 'Never';
+    const buttons = snoozes < RATING_PROMPT_MAX_SNOOZES ? [RATE, LATER, NEVER] : [RATE, NEVER];
 
     vscode.window
       .showInformationMessage(
-        `Enjoying DevGotchi, ${this.developer.name}? A quick rating helps other devs discover it. 🙏`,
-        RATE, LATER, NEVER
+        `Your DevGotchi is ${ageDays} days old 🎂 Enjoying it? A marketplace rating helps other devs find it.`,
+        ...buttons
       )
       .then((choice) => {
         if (choice === RATE) {
           vscode.commands.executeCommand('devgotchi.rate');
           this.context.globalState.update('reviewPromptState', { dismissedForever: true });
-        } else if (choice === NEVER) {
+        } else if (choice === NEVER || snoozes >= RATING_PROMPT_MAX_SNOOZES) {
           this.context.globalState.update('reviewPromptState', { dismissedForever: true });
-        } else if (choice === LATER) {
-          // Ask again in 2 weeks.
-          this.context.globalState.update('reviewPromptState', { remindAfter: Date.now() + 1000 * 60 * 60 * 24 * 14 });
         } else {
-          // Dismissed via Escape/click-away — don't nag again tomorrow, but don't give up either.
-          this.context.globalState.update('reviewPromptState', { remindAfter: Date.now() + 1000 * 60 * 60 * 24 * 3 });
+          this.context.globalState.update('reviewPromptState', {
+            remindAfter: Date.now() + RATING_PROMPT_SNOOZE_DAYS * DAY_MS,
+            snoozes: snoozes + 1
+          });
         }
       });
   }
@@ -2904,7 +2972,6 @@ class DeveloperManager {
       `🐉 Team Raid Boss defeated! +${TEAM_RAID_BOSS_DEFEAT_BONUS_XP} XP, +${TEAM_RAID_BOSS_DEFEAT_BONUS_COFFEE} ☕${mvpNote}`,
       'achievement'
     );
-    this.askForReviewSoon();
     this.saveDeveloper();
     return {
       success: true,
@@ -2959,7 +3026,6 @@ class DeveloperManager {
       vscode.window.showInformationMessage(
         `🎯 Focus Sprint complete! +${FOCUS_SPRINT_BONUS_XP} XP, +${coffeeBonus} ☕ — nice focus.`
       );
-      this.askForReviewSoon();
     }
   }
 
@@ -3369,7 +3435,6 @@ class DeveloperManager {
         this.developer.coffee += coffeeBonus;
         this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
         this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
-        this.askForReviewSoon();
         this.addLog(`👾 Bug Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
         vscode.window.showInformationMessage(
           `👾 Bug Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — your code is clean.`
@@ -3415,7 +3480,6 @@ class DeveloperManager {
         this.developer.coffee += coffeeBonus;
         this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
         this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
-        this.askForReviewSoon();
         this.addLog(`🐙 Merge Conflict Kraken defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
         vscode.window.showInformationMessage(
           `🐙 Merge Conflict Kraken defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — the merge is clean.`
@@ -3478,7 +3542,6 @@ class DeveloperManager {
       this.developer.coffee += coffeeBonus;
       this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
       this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
-      this.askForReviewSoon();
       this.addLog(`🧟 Code Smell Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
       vscode.window.showInformationMessage(
         `🧟 Code Smell Boss defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — nothing bloated left open.`
@@ -3529,7 +3592,6 @@ class DeveloperManager {
         this.developer.coffee += coffeeBonus;
         this.developer.totalCoffeeEarned = (this.developer.totalCoffeeEarned || 0) + coffeeBonus;
         this.developer.totalBossesDefeated = (this.developer.totalBossesDefeated || 0) + 1;
-        this.askForReviewSoon();
         this.addLog(`🐍 Stale Branch Hydra defeated! +${xpBonus} XP, +${coffeeBonus} ☕`, 'achievement');
         vscode.window.showInformationMessage(
           `🐍 Stale Branch Hydra defeated! +${xpBonus} XP, +${coffeeBonus} ☕ — your branch list is clean.`
@@ -4001,7 +4063,6 @@ class DeveloperManager {
 
     if (leveledUp) {
       this.addLog(`🎉 LEVEL UP → Level ${this.developer.level}!`, 'achievement');
-      this.askForReviewSoon();
       vscode.window.showInformationMessage(`${this.classTag()}🎉 ${this.developer.name} leveled up to Level ${this.developer.level}!`);
       // Prestiged players already have every room, so only first-time
       // threshold crossings count as a new unlock.
@@ -4147,6 +4208,7 @@ class DeveloperPanel {
         case 'remove-quest-pack': this.updatePanel(this.devManager.removeQuestPack(message.packId)); break;
         case 'toggle-vacation-mode': this.updatePanel(this.devManager.setVacationMode(!!message.enabled)); break;
         case 'open-feedback': vscode.commands.executeCommand('devgotchi.sendFeedback'); break;
+        case 'suggest-feature': vscode.commands.executeCommand('devgotchi.suggestFeature'); break;
         case 'feedback-up':
           this.devManager.markFeedbackGiven();
           vscode.commands.executeCommand('devgotchi.rate');
@@ -5261,6 +5323,9 @@ class DeveloperPanel {
       padding: 3px 8px; font-size: 13px; cursor: pointer;
     }
     .feedback-btn:hover { border-color: var(--neon-purple); }
+    .suggest-row { text-align: center; margin: 0 0 12px; font-size: 11px; letter-spacing: 1px; }
+    .suggest-row a { color: var(--text-dim); text-decoration: none; }
+    .suggest-row a:hover { color: var(--neon-purple); text-decoration: underline; }
 
     /* ── Compact sidebar view: the scene, stats, quest/boss and sprint,
        with the full dashboard one click away ── */
@@ -5540,6 +5605,7 @@ class DeveloperPanel {
         <button class="feedback-btn" onclick="sendFeedbackThumb('up')" title="Yes! Leave a quick rating">👍</button>
         <button class="feedback-btn" onclick="sendFeedbackThumb('down')" title="Not quite. Tell the developer what to fix">👎</button>
       </div>
+      <div class="suggest-row"><a href="#" onclick="suggestFeature(); return false;" title="Opens a short GitHub idea form in your browser">💡 Suggest a feature</a></div>
 
       <!-- ── ACTIVITY LOG ── -->
       <div id="logPanel" style="display:none; background:var(--bg-panel); border:1px solid var(--border); border-top:2px solid var(--neon-blue); border-radius:4px; padding:14px; margin-bottom:12px;">
@@ -5835,6 +5901,7 @@ class DeveloperPanel {
         }
 
         function sendFeedback() { vscode.postMessage({ command: 'open-feedback' }); }
+        function suggestFeature() { vscode.postMessage({ command: 'suggest-feature' }); }
         function sendFeedbackThumb(direction) { vscode.postMessage({ command: direction === 'up' ? 'feedback-up' : 'feedback-down' }); }
         function openFullPanel() { vscode.postMessage({ command: 'open-panel' }); }
         function openSponsors() { vscode.postMessage({ command: 'open-sponsors' }); }
